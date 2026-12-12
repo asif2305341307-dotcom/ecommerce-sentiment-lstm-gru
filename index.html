@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polarity · LSTM vs GRU review sentiment</title>
+<meta name="description" content="Compare LSTM and GRU sentiment predictions on e-commerce product reviews.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314181f'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23338ced'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%23f47230'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<aside class="rail" aria-label="Primary">
+  <a class="brand" href="#/analyze" aria-label="Polarity home">
+    <span class="mark" aria-hidden="true"><i></i><i></i></span>
+    <span class="brand-name">Polarity</span>
+  </a>
+  <nav class="nav" id="nav">
+    <a href="#/analyze" data-route="analyze"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg><span>Analyze</span></a>
+    <a href="#/batch" data-route="batch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 11h16v4H4zM4 17h16v2H4z"/></svg><span>Batch</span></a>
+    <a href="#/study" data-route="study"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Study</span></a>
+    <a href="#/connect" data-route="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v5a5 5 0 0 1-10 0zM12 17v4"/></svg><span>Connect</span></a>
+  </nav>
+  <div class="rail-foot">
+    <button class="status" id="statusPill" type="button" title="Backend status — click to open Connect">
+      <span class="dot" id="statusDot"></span><span id="statusText">Checking…</span>
+    </button>
+    <button class="theme" id="themeBtn" type="button" aria-label="Toggle dark mode">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+    </button>
+  </div>
+</aside>
+
+<main id="main" tabindex="-1">
+
+<!-- ============ ANALYZE ============ -->
+<section class="page" id="page-analyze" data-page="analyze" hidden>
+  <header class="page-head">
+    <h1>Does this review praise the product or pan it?</h1>
+    <p class="lede">Paste a product review. A bidirectional LSTM and a bidirectional GRU, trained on Amazon reviews, each give their verdict side by side.</p>
+  </header>
+
+  <div class="banner" id="analyzeBanner" hidden></div>
+
+  <div class="grid-analyze">
+    <form class="composer" id="composer" autocomplete="off">
+      <label for="reviewInput" class="sr">Review text</label>
+      <textarea id="reviewInput" rows="7" maxlength="10000" placeholder="e.g. Arrived quickly and works exactly as described. Great value for the price."></textarea>
+      <div class="composer-foot">
+        <div class="samples" role="group" aria-label="Try an example">
+          <button type="button" class="chip" data-sample="Excellent product, good quality and works exactly as described.">Praise</button>
+          <button type="button" class="chip" data-sample="Very poor quality. It stopped working after two days and I regret buying it.">Complaint</button>
+          <button type="button" class="chip" data-sample="Shipping was slow and the box was dented, but the headphones themselves sound far better than I expected for this price.">Mixed</button>
+          <button type="button" class="chip" data-sample="Oh great, another charger that dies in a week. Just what I needed.">Sarcasm</button>
+        </div>
+        <div class="composer-actions">
+          <span class="count" id="charCount">0 / 10,000</span>
+          <button class="btn primary" id="analyzeBtn" type="submit"><span class="btn-label">Analyze review</span><span class="spin" aria-hidden="true"></span></button>
+        </div>
+      </div>
+      <p class="hint">Tip: <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to analyze. Text is cleaned and cut at 200 words, exactly like in training.</p>
+    </form>
+
+    <div class="result" id="result" aria-live="polite">
+      <div class="empty" id="resultEmpty">
+        <div class="track ghost" aria-hidden="true">
+          <div class="track-line"></div><div class="track-mid"></div>
+        </div>
+        <p>Your verdicts will appear here. The two markers show where each model places the review between negative and positive.</p>
+      </div>
+
+      <div id="resultBody" hidden>
+        <div class="duel">
+          <div class="duel-head">
+            <h2>Where each model lands</h2>
+            <span class="agree" id="agreeBadge"></span>
+          </div>
+          <div class="track" id="track" role="img" aria-label="">
+            <div class="track-line"></div>
+            <div class="track-mid"></div>
+            <span class="pin lstm" id="pinLSTM"><b>L</b></span>
+            <span class="pin gru" id="pinGRU"><b>G</b></span>
+          </div>
+          <div class="track-scale"><span>Negative</span><span>Neutral</span><span>Positive</span></div>
+        </div>
+
+        <div class="models" id="modelCards"></div>
+
+        <div class="why">
+          <div class="why-head">
+            <h2>Which words drove it</h2>
+            <div class="seg" role="tablist" aria-label="Model to explain">
+              <button type="button" role="tab" data-explain="LSTM" aria-selected="true">LSTM</button>
+              <button type="button" role="tab" data-explain="GRU" aria-selected="false">GRU</button>
+            </div>
+          </div>
+          <div class="why-text" id="whyText" tabindex="0"></div>
+          <div class="why-foot">
+            <div class="legend-scale" aria-hidden="true"><span>Toward negative</span><i></i><span>Toward positive</span></div>
+            <p class="drivers" id="drivers"></p>
+          </div>
+          <p class="fine">Each word is removed in turn; the shading shows how far that moves the model's probability of "positive". It explains the model, not the truth.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="recent" id="recentWrap" hidden>
+    <h2>This session</h2>
+    <ul id="recentList"></ul>
+  </section>
+</section>
+
+<!-- ============ BATCH ============ -->
+<section class="page" id="page-batch" data-page="batch" hidden>
+  <header class="page-head">
+    <h1>Score a whole file of reviews</h1>
+    <p class="lede">Drop a CSV or a text file with one review per line. Both models label every row and you can download the result.</p>
+  </header>
+  <div class="banner" id="batchBanner" hidden></div>
+
+  <div class="batch-in">
+    <label class="drop" id="batchDrop" for="batchFile">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+      <strong id="batchDropTitle">Drop a .csv or .txt file</strong>
+      <span id="batchDropSub">or click to browse. Up to 1,000 reviews.</span>
+      <input id="batchFile" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
+    </label>
+    <div class="batch-side">
+      <label for="batchPaste" class="field-label">Or paste reviews, one per line</label>
+      <textarea id="batchPaste" rows="5" placeholder="Great value, would buy again&#10;Broke after a week"></textarea>
+      <div class="col-pick" id="colPick" hidden>
+        <label for="colSelect" class="field-label">Review column</label>
+        <select id="colSelect"></select>
+      </div>
+      <button class="btn primary" id="batchRun" type="button"><span class="btn-label">Run both models</span><span class="spin" aria-hidden="true"></span></button>
+      <div class="progress" id="batchProgress" hidden><i></i></div>
+    </div>
+  </div>
+
+  <div id="batchOut" hidden>
+    <div class="summary" id="batchSummary"></div>
+    <div class="table-bar">
+      <div class="seg" role="group" aria-label="Filter rows">
+        <button type="button" data-filter="all" aria-pressed="true">All rows</button>
+        <button type="button" data-filter="diff" aria-pressed="false">Where they disagree</button>
+      </div>
+      <button class="btn" id="batchDownload" type="button">Download CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table" id="batchTable">
+        <thead><tr><th>Review</th><th>LSTM</th><th>GRU</th><th>Agree</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="fine" id="batchNote"></p>
+  </div>
+</section>
+
+<!-- ============ STUDY ============ -->
+<section class="page" id="page-study" data-page="study" hidden>
+  <header class="page-head">
+    <h1>LSTM edges accuracy, GRU trains faster</h1>
+    <p class="lede" id="studyLede"></p>
+  </header>
+
+  <div class="study-grid">
+    <section class="card wide">
+      <h2>Test-set scores</h2>
+      <p class="sub">5,000 held-out reviews, positive class as reference. Higher is better except training time.</p>
+      <table class="table compare" id="metricTable"></table>
+      <div class="chart-box"><canvas id="metricChart" role="img" aria-label="Grouped bar chart of accuracy, precision, recall and F1 for LSTM and GRU"></canvas></div>
+    </section>
+
+    <section class="card">
+      <h2>Training curves</h2>
+      <p class="sub">Both models were best at epoch 1, then overfit.</p>
+      <div class="seg" role="group" aria-label="Curve metric">
+        <button type="button" data-curve="val_loss" aria-pressed="true">Validation loss</button>
+        <button type="button" data-curve="val_acc" aria-pressed="false">Validation accuracy</button>
+        <button type="button" data-curve="acc" aria-pressed="false">Training accuracy</button>
+      </div>
+      <div class="chart-box short"><canvas id="curveChart" role="img" aria-label="Line chart of training curves by epoch"></canvas></div>
+    </section>
+
+    <section class="card">
+      <h2>Where the mistakes are</h2>
+      <p class="sub">Both models call negative reviews positive more often than the reverse.</p>
+      <div class="cms" id="confusions"></div>
+    </section>
+
+    <section class="card">
+      <h2>Is the gap real?</h2>
+      <p class="sub">Exact McNemar test on the same 5,000 reviews.</p>
+      <div class="mcn" id="mcnemar"></div>
+    </section>
+
+    <section class="card">
+      <h2>Architecture</h2>
+      <p class="sub">Identical except for the recurrent layer.</p>
+      <table class="table" id="layerTable"></table>
+    </section>
+
+    <section class="card wide">
+      <h2>Pipeline</h2>
+      <ol class="pipe" id="pipeline"></ol>
+    </section>
+
+    <section class="card wide">
+      <h2>Limitations</h2>
+      <ul class="plain" id="limits"></ul>
+    </section>
+  </div>
+</section>
+
+<!-- ============ CONNECT ============ -->
+<section class="page" id="page-connect" data-page="connect" hidden>
+  <header class="page-head">
+    <h1>Connect your trained models</h1>
+    <p class="lede">The app needs the three files your Colab notebook saved. Add them here, or run the backend inside Colab and point this page at it.</p>
+  </header>
+
+  <div class="connect-grid">
+    <section class="card">
+      <h2>Backend</h2>
+      <div class="field">
+        <label for="apiUrl" class="field-label">Address</label>
+        <input id="apiUrl" type="url" inputmode="url" placeholder="http://127.0.0.1:5000" spellcheck="false">
+        <p class="fine">Local default: <code>http://127.0.0.1:5000</code>. For Colab, paste the public link it prints.</p>
+      </div>
+      <div class="field">
+        <label for="apiKey" class="field-label">Access key <span class="muted">(only if the backend prints one)</span></label>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn" id="saveApi" type="button">Save and test connection</button>
+      <ul class="checks" id="checks"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Add model files</h2>
+      <p class="sub">Download these from the Colab Files panel after training.</p>
+      <form id="uploadForm">
+        <label class="slot" for="fLstm"><span class="slot-name">LSTM model</span><span class="slot-file" id="nLstm">ecommerce_lstm_model.keras</span><input type="file" id="fLstm" accept=".keras,.h5" hidden></label>
+        <label class="slot" for="fGru"><span class="slot-name">GRU model</span><span class="slot-file" id="nGru">ecommerce_gru_model.keras</span><input type="file" id="fGru" accept=".keras,.h5" hidden></label>
+        <label class="slot" for="fTok"><span class="slot-name">Tokenizer</span><span class="slot-file" id="nTok">ecommerce_tokenizer.json</span><input type="file" id="fTok" accept=".json" hidden></label>
+        <button class="btn primary" id="uploadBtn" type="submit"><span class="btn-label">Load into backend</span><span class="spin" aria-hidden="true"></span></button>
+        <p class="fine" id="uploadMsg" role="status"></p>
+      </form>
+    </section>
+
+    <section class="card wide">
+      <h2>From Colab</h2>
+      <div class="two">
+        <div>
+          <h3>Download the files</h3>
+          <p class="sub">Run this as the last cell of your training notebook, then add the three files on the left.</p>
+          <div class="code"><button class="copy" type="button" data-copy="codeExport">Copy</button><pre id="codeExport">from google.colab import files
+for f in ["ecommerce_lstm_model.keras",
+          "ecommerce_gru_model.keras",
+          "ecommerce_tokenizer.json"]:
+    files.download(f)</pre></div>
+        </div>
+        <div>
+          <h3>Or serve the models from Colab</h3>
+          <p class="sub">Open <code>colab/Colab_Backend.ipynb</code> in Colab, run it, and paste the link it prints into Backend address. The models never leave Colab.</p>
+          <div class="code"><button class="copy" type="button" data-copy="codeRun">Copy</button><pre id="codeRun"># inside Colab_Backend.ipynb
+# 1. upload backend/app.py
+# 2. run the "Start server" cell
+# 3. copy the https://….trycloudflare.com link
+#    and the access key into this page</pre></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+</main>
+
+<nav class="tabbar" id="tabbar" aria-label="Primary mobile"></nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/chart.umd.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
